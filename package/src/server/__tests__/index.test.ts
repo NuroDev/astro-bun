@@ -13,13 +13,43 @@ const { createExports }: typeof import('~/server') = await import(
   new URL('server.mjs', distUrl).href
 );
 
+function createRoute(route: string, prerender: boolean) {
+  return {
+    routeData: {
+      component: route,
+      fallbackRoutes: [],
+      isIndex: false,
+      origin: 'project',
+      params: [],
+      pathname: route,
+      pattern: new RegExp(`^${route}/?$`),
+      prerender,
+      route,
+      segments: [[{ content: route.slice(1), dynamic: false, spread: false }]],
+      type: 'endpoint',
+    },
+  };
+}
+
 const manifest = {
   adapterName: '@nurodev/astro-bun',
   assets: new Set(),
   base: '/',
   hrefRoot: import.meta.url,
   logLevel: 'error',
-  routes: [],
+  pageMap: new Map([
+    [
+      '/boom',
+      async () => ({
+        page: async () => ({
+          GET: () => {
+            throw new Error('boom');
+          },
+        }),
+      }),
+    ],
+  ]),
+  routes: [createRoute('/boom', false), createRoute('/500', true)],
   trailingSlash: 'ignore',
 } as unknown as SSRManifest;
 
@@ -30,6 +60,7 @@ let server: ReturnType<typeof createExports>;
 beforeAll(async () => {
   clientDir = await mkdtemp(path.join(os.tmpdir(), 'astro-bun-'));
   await Bun.write(path.join(clientDir, 'hello.txt'), 'hello');
+  await Bun.write(path.join(clientDir, '500.html'), 'prerendered 500 page');
 
   const probe = Bun.serve({ fetch: () => new Response(), port: 0 });
   const { port } = probe;
@@ -87,3 +118,28 @@ test.each(['/..%2fpackage.json', '/foo%00'])(
     expect(logged).toContain('TypeError');
   },
 );
+
+test('serves the prerendered error page from disk whatever the Host header says', async () => {
+  const consoleError = spyOn(console, 'error').mockImplementation(() => {});
+  let otherServerHits = 0;
+  const otherServer = Bun.serve({
+    fetch: () => {
+      otherServerHits++;
+      return new Response('other server');
+    },
+    hostname: '127.0.0.1',
+    port: 0,
+  });
+
+  const response = await fetch(`${origin}/boom`, {
+    headers: { Host: `127.0.0.1:${otherServer.port}` },
+  });
+  const body = await response.text();
+  await otherServer.stop(true);
+  consoleError.mockRestore();
+
+  expect(response.status).toBe(500);
+  expect(body).toBe('prerendered 500 page');
+  expect(response.headers.get('Content-Type')).toStartWith('text/html');
+  expect(otherServerHits).toBe(0);
+});
