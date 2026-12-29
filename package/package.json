@@ -40,6 +40,7 @@
   "scripts": {
     "build": "tsdown",
     "dev": "tsdown --watch",
+    "test": "tsdown && bun test",
     "type-check": "tsc --noEmit"
   },
   "dependencies": {
