@@ -93,6 +93,12 @@ function handler(
   const clientAssetsPromise = getStaticAssets(clientDir);
   let clientAssets: Awaited<typeof clientAssetsPromise> | undefined;
 
+  // Astro's default fetches this URL, whose origin comes from the client's Host header.
+  async function readErrorPage(url: string): Promise<Response> {
+    const file = Bun.file(path.join(clientDir, path.basename(url)));
+    return new Response((await file.exists()) ? file : null);
+  }
+
   return async (req: Request, server: Server<undefined>): Promise<Response> => {
     const url = new URL(req.url);
     if (decodePathname(url.pathname) === null)
@@ -123,6 +129,7 @@ function handler(
     return app.render(req, {
       addCookieHeader: true,
       clientAddress: server.requestIP(req)?.address,
+      prerenderedErrorPageFetch: readErrorPage,
       routeData,
     });
   };
