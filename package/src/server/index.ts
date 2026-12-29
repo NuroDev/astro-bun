@@ -52,10 +52,10 @@ export function start(manifest: SSRManifest, options: Options): void {
 
     _server = Bun.serve({
       development: import.meta.env.DEV,
-      error: (error): Response =>
-        new Response(`<pre>${error}\n${error.stack}</pre>`, {
-          headers: { 'Content-Type': 'text/html' },
-        }),
+      error: (error): Response => {
+        logger.error(error.stack ?? String(error));
+        return new Response('Internal Server Error', { status: 500 });
+      },
       fetch: handler(manifest, options),
       tls: {
         cert: tlsCertPath ? Bun.file(tlsCertPath) : undefined,
@@ -94,9 +94,12 @@ function handler(
   let clientAssets: Awaited<typeof clientAssetsPromise> | undefined;
 
   return async (req: Request, server: Server<undefined>): Promise<Response> => {
+    const url = new URL(req.url);
+    if (decodePathname(url.pathname) === null)
+      return new Response('Bad Request', { status: 400 });
+
     const routeData = app.match(req);
     if (!routeData) {
-      const url = new URL(req.url);
       if (!clientAssets) clientAssets = await clientAssetsPromise;
       const staticAssetExists = clientAssets.has(url.pathname);
 
@@ -123,6 +126,14 @@ function handler(
       routeData,
     });
   };
+}
+
+function decodePathname(pathname: string): string | null {
+  try {
+    return decodeURIComponent(pathname);
+  } catch {
+    return null;
+  }
 }
 
 async function getStaticAssets(clientDir: string): Promise<Set<string>> {
